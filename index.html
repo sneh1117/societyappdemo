@@ -194,7 +194,7 @@ dialog h2{margin-bottom:6px}.toast{position:fixed;left:50%;bottom:calc(24px + en
 /* ================================================================
    1. MOCK DATA  (same generator as the previous demo so the numbers match)
    ================================================================ */
-const NOW=new Date(2026,9,5);               // demo clock = 05 Oct 2026. In production use: new Date()
+const NOW=new Date(new Date().setHours(0,0,0,0));   // today
 const FN=["Aarav","Priya","Rohan","Sneha","Vikram","Anjali","Karan","Meera","Rahul","Pooja","Amit","Neha","Sanjay","Kavita","Deepak","Ritu"];
 const LN=["Sharma","Patil","Deshmukh","Iyer","Shah","Mehta","Nair","Joshi","Kulkarni","Gupta","Singh","Rao"];
 const SOC=["Sai Krupa CHS","Shree Ganesh CHS","Om Sai Residency","Lotus Heights","Green Park CHS","Sunrise Towers","Harmony CHS","Vasant Vihar","Orchid Apartments","Ocean View CHS"];
@@ -208,9 +208,9 @@ const societies=SOC.map((n,i)=>({id:i+1,name:n,cfg:{svc:1800,int:21,due:10,nonoc
 let pid=1,eid=0,nid=100;
 /* monthly charge for one member from the society's bye-law rates */
 function chg(m){const c=socOf(m.soc).cfg,sv=c.svc,rp=Math.round(m.area*c.cost*c.rep/1200),sk=Math.round(m.area*c.cost*c.sink/1200),no=m.let?Math.round(sv*c.nonocc/100):0,pk=m.park||0;return{sv,rp,sk,no,pk,t:sv+rp+sk+no+pk}}
-const dueDate=(sid,mo)=>new Date(+mo.split(" ")[1],MN.indexOf(mo.split(" ")[0]),socOf(sid).cfg.due);
+const dueDate=(sid,mo)=>mo.endsWith("balance")?NOW:new Date(+mo.split(" ")[1],MN.indexOf(mo.split(" ")[0]),socOf(sid).cfg.due);
 /* simple (never compounded) interest from due date until today */
-const intOf=(m,b)=>{const d=Math.floor((NOW-dueDate(m.soc,b.mo))/864e5);return d>0?Math.round(b.amt*socOf(m.soc).cfg.int/100*d/365):0};
+const intOf=(m,b)=>{if(m.real)return 0;const d=Math.floor((NOW-dueDate(m.soc,b.mo))/864e5);return d>0?Math.round(b.amt*socOf(m.soc).cfg.int/100*d/365):0};
 societies.forEach(s=>{for(let k=1;k<=8;k++){
   const m={id:s.id*100+k,soc:s.id,name:FN[(s.id*3+k*5)%16]+" "+LN[(s.id+k*7)%12],flat:"ABCD"[k%4]+"-"+(100*(1+Math.floor((k-1)/4))+k),area:450+(s.id*37+k*91)%650};
   m.let=(s.id+k)%7==0;m.park=k%3==0?300:0;m.fee=chg(m).t;
@@ -265,6 +265,25 @@ const fmtD=d=>String(d.getDate()).padStart(2,"0")+" "+MN[d.getMonth()]+" "+d.get
 const clock=()=>new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit",hour12:true});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const pd=s=>{const [d,m,y]=s.split(" ");return new Date(+y,MN.indexOf(m),+d)};
+/* date range (local midnight dates, so boundaries and time zones cannot shift a day) */
+const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const fromIso=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||"");if(!m)return null;const d=new Date(+m[1],+m[2]-1,+m[3]);return d.getMonth()==+m[2]-1?d:null};
+const fyStart=()=>new Date(NOW.getMonth()>=3?NOW.getFullYear():NOW.getFullYear()-1,3,1);
+const defRange=()=>({from:iso(fyStart()),to:iso(NOW)});
+const rFrom=()=>fromIso(st.from)||fyStart(),rTo=()=>fromIso(st.to)||NOW;
+const inR=d=>d>=rFrom()&&d<=rTo();
+const rLabel=()=>fmtD(rFrom())+" to "+fmtD(rTo());
+function setRange(){const f=fromIso($("#rf").value),t=fromIso($("#rt").value),e=$("#rerr");
+  if(!f||!t){e.textContent="Enter both a start date and an end date.";return}
+  if(f>t){e.textContent="The start date must be on or before the end date.";return}
+  if(t.getFullYear()-f.getFullYear()>10){e.textContent="Choose a range of 10 years or less.";return}
+  st.from=iso(f);st.to=iso(t);render()}
+function presetRange(k){const y=NOW.getFullYear(),m=NOW.getMonth();
+  const r=k=="m"?[new Date(y,m,1),new Date(y,m+1,0)]:k=="q"?[new Date(y,m-2,1),new Date(y,m+1,0)]:[fyStart(),NOW];
+  st.from=iso(r[0]);st.to=iso(r[1]);render()}
+const rangeBar=()=>`<div class="card noprint" style="padding:12px 16px;margin-bottom:12px"><div class="row" style="align-items:flex-end"><label style="max-width:170px;margin:0">Start date<input id="rf" type="date" value="${st.from}" max="${st.to}"></label><label style="max-width:170px;margin:0">End date<input id="rt" type="date" value="${st.to}" min="${st.from}"></label><button class="btn" onclick="setRange()">Show</button><div class="chips"><button class="ghost" onclick="presetRange('m')">This month</button><button class="ghost" onclick="presetRange('q')">Last 3 months</button><button class="ghost" onclick="presetRange('y')">Financial year</button></div></div><div id="rerr" class="err" role="alert"></div></div>`;
+const paysIn=s=>paysOf(s).filter(p=>inR(pd(p.date)));
+const expsIn=s=>expsOf(s).filter(e=>inR(pd(e.date)));
 function socOf(id){return societies.find(s=>s.id==id)}
 const socName=id=>socOf(id).name,memOf=id=>members.find(m=>m.id==id);
 const upiId=id=>socName(id).toLowerCase().replace(/[^a-z]/g,"")+"@upi";
@@ -294,7 +313,10 @@ function dues(m){const l=billsOf(m.id).filter(b=>!paid(m.id,b.mo)),pr=l.reduce((
 function socStats(id){const ms=memList(id),ids=new Set(ms.map(m=>m.id));const b=bills.filter(x=>ids.has(x.mem)).reduce((a,x)=>a+x.amt,0),c=paysOf(id).reduce((a,x)=>a+x.amt,0),e=expsOf(id).reduce((a,x)=>a+x.amt,0),it=ms.reduce((a,m)=>a+dues(m).it,0);return{n:ms.length,b,c,d:b-c,e,it}}
 const topDef=(ms,n)=>ms.map(m=>({m,d:dues(m)})).filter(x=>x.d.t>0).sort((a,b)=>b.d.t-a.d.t).slice(0,n);
 function monthly(ms){const ids=new Set(ms.map(m=>m.id));return ALLM.map(mo=>{const bl=bills.filter(b=>ids.has(b.mem)&&b.mo==mo);if(!bl.length)return null;return{mo,b:bl.reduce((a,x)=>a+x.amt,0),c:bl.filter(x=>paid(x.mem,mo)).reduce((a,x)=>a+x.amt,0)}}).filter(Boolean)}
-const groupExp=s=>{const g={};expsOf(s).forEach(e=>g[e.d]=(g[e.d]||0)+e.amt);return Object.entries(g).map(([l,v])=>({l,v})).sort((a,b)=>b.v-a.v)};
+const defIn=ms=>ms.map(m=>{const d=dues(m),l=d.l.filter(b=>inR(dueDate(m.soc,b.mo)));return{m,d:{l,pr:l.reduce((a,b)=>a+b.amt,0),it:l.reduce((a,b)=>a+intOf(m,b),0),get t(){return this.pr+this.it}}}}).filter(x=>x.d.l.length).sort((a,b)=>b.d.t-a.d.t);
+const monthlyIn=ms=>monthly(ms).filter(r=>{const a=new Date(+r.mo.split(" ")[1],MN.indexOf(r.mo.split(" ")[0]),1),b=new Date(a.getFullYear(),a.getMonth()+1,0);return b>=rFrom()&&a<=rTo()});
+const groupExpAll=s=>{const g={};expsOf(s).forEach(e=>g[e.d]=(g[e.d]||0)+e.amt);return Object.entries(g).map(([l,v])=>({l,v})).sort((a,b)=>b.v-a.v)};
+const groupExp=s=>{const g={};expsIn(s).forEach(e=>g[e.d]=(g[e.d]||0)+e.amt);return Object.entries(g).map(([l,v])=>({l,v})).sort((a,b)=>b.v-a.v)};
 const latest=s=>{const ids=memList(s).map(m=>m.id);return bills.filter(b=>ids.includes(b.mem)&&ALLM.includes(b.mo)).reduce((a,b)=>Math.max(a,ALLM.indexOf(b.mo)),0)};
 const syncTag=s=>{const n=exc.filter(e=>e.soc==s).length;return n?`<span class="tag warn">${n} to review</span>`:`<span class="tag ok">Up to date</span>`};
 /* chart pieces */
@@ -308,8 +330,8 @@ function qr(seed){let s=seed*9301+49297,c="";const n=21,f=(x,y)=>(x<7&&y<7)||(x>
    4. LOGIN, SHELL, NAVIGATION
    ================================================================ */
 const render=()=>{$("#app").innerHTML=me?shell():loginView();afterRender()};
-function afterRender(){if($("#pv"))prevCalc();const c=$("#con");if(c)c.scrollTop=c.scrollHeight}
-function loginAs(u){me=u;st={soc:u.role=="super"?null:u.soc,tab:u.role=="member"?"home":u.role=="super"?"port":"ov",q:"",f:"all",rep:"ie",ch:"WhatsApp",sm:"all"};render();window.scrollTo(0,0)}
+function afterRender(){const c=$("#con");if(c)c.scrollTop=c.scrollHeight}
+function loginAs(u){me=u;st={...defRange(),soc:u.role=="super"?null:u.soc,tab:u.role=="member"?"home":u.role=="super"?"port":"ov",q:"",f:"all",rep:"ie",ch:"WhatsApp",sm:"all"};render();window.scrollTo(0,0)}
 function login(){const v=$("#u").value.trim().toLowerCase();let u=users.find(x=>x.u==v);
   if(!u&&/^\d{10}$/.test(v)){const m=members.find(x=>x.phone==v);if(m)u=users.find(x=>x.mem==m.id)}
   if(!u||$("#p").value!="demo123"){$("#err").textContent="Member ID, mobile number or password is incorrect.";return}loginAs(u)}
@@ -324,14 +346,15 @@ function loginView(){const c=[["vara","VARA Enterprises"],["treasurer1","Treasur
 function demoBar(){const P=[["vara","VARA Enterprises (super user)"],["treasurer1","Treasurer, Sai Krupa CHS"],["secretary1","Secretary, Sai Krupa CHS"],["member101","Member, Sai Krupa CHS"],["treasurer2","Treasurer, Shree Ganesh CHS"]];
   return `<div class="demo"><b>Demo</b><span class="dsm">Sample data. Nothing is saved.</span><span class="sp"></span><label>View as <select onchange="switchTo(this.value)">${P.map(p=>`<option value="${p[0]}" ${me.u==p[0]?"selected":""}>${p[1]}</option>`).join("")}${P.some(p=>p[0]==me.u)?"":`<option value="${me.u}" selected>${esc(me.name)}</option>`}</select></label><button onclick="accessTest()">Test access control</button><button onclick="location.reload()">Reset demo</button></div>`}
 function navItems(){
-  if(me.role=="member")return [["home","Home","home"],["bills","My bills","wallet"],["hist","Receipts","receipt"],["acct","My account","file"],["stmt","Statements","list"],["not","Notices","bell"],["prof","Profile","user"]];
+  if(me.role=="member")return [["home","Home","home"],["bills","My bills","wallet"],["hist","Receipts","receipt"],["acct","My account","file"],["ledger","Ledgers","list"],["not","Notices","bell"],["prof","Profile","user"]];
   if(!st.soc)return [["port","All societies","grid"],["sync","Tally sync","sync"]];
-  return [["ov","Overview","grid"],["mem","Members and dues","users"],["rec","Receipts","receipt"],["exp","Expenses","wallet"],["rep","Reports","chart"],["not","Notices","bell"],["rate","Bye-law rates","sliders"],["sync","Tally sync","sync"],["log","Activity","list"]]}
+  return [["ov","Overview","grid"],["mem","Members and dues","users"],["rec","Receipts","receipt"],["ledger","Ledgers","list"],["rep","Reports","chart"],["not","Notices","bell"],["sync","Tally sync","sync"],["log","Activity","list"]]}
 function shell(){return `${demoBar()}<div class="app"><aside class="side"><div class="brand"><div class="mark">V</div><div><b>VARA Enterprises</b><span>Society accounts</span></div></div>${me.role=="super"&&st.soc?`<button class="nv" onclick="goSoc('')">${ic("back")}All societies</button>`:""}${navItems().map(n=>`<button class="nv ${st.tab==n[0]?"on":""}" onclick="go('${n[0]}')">${ic(n[2])}${n[1]}</button>`).join("")}<div class="su"><b>${esc(me.name)}</b>${ROLE[me.role]}<br><button onclick="logout()">Sign out</button></div></aside><main class="main">${page()}</main></div>`}
 function page(){const t=st.tab;
- if(me.role=="member")return ({home:mHome,acct:mAcct,bills:mBills,hist:mHist,stmt:mStmt,not:noticesView,prof:mProf}[t]||mHome)();
+  if(me.role!="member"&&st.soc&&!canSoc(st.soc)){log(st.soc,`Blocked: ${me.name} tried to open this society`);st.soc=me.soc||null;return head("No access","You are not allowed to open this society")+`<div class="empty" role="alert">You do not have access to that society. Your own society is shown instead.</div>`}
+  if(me.role=="member")return ({home:mHome,acct:mAcct,bills:mBills,hist:mHist,ledger:mLedger,not:noticesView,prof:mProf}[t]||mHome)();
   if(!st.soc)return t=="sync"?syncView(null):portfolio();
-  return ({ov:overview,mem:membersView,rec:receiptsView,exp:expensesView,rep:reportsView,not:noticesView,rate:ratesView,sync:()=>syncView(st.soc),log:logView}[t]||overview)()}
+  return ({ov:overview,mem:membersView,rec:receiptsView,ledger:ledgersView,rep:reportsView,not:noticesView,sync:()=>syncView(st.soc),log:logView}[t]||overview)()}
 function head(t,sub,extra=""){const sc=me.role=="super"?(st.soc?socName(st.soc):"All 10 societies"):me.role=="member"?"Own account only":socName(me.soc)+" only";
   const sw=me.role=="super"?`<select class="swsoc noprint" onchange="goSoc(this.value)" aria-label="Society"><option value="">All societies</option>${societies.map(s=>`<option value="${s.id}" ${st.soc==s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select>`:"";
   return `<div class="ph"><div><h1>${esc(t)}</h1><p class="mute">${esc(sub)}</p></div><div class="ph-r">${extra}${sw}<span class="chip">${esc(sc)}</span></div></div>`}
@@ -358,20 +381,20 @@ function portfolio(){const rows=societies.map(s=>({s,k:socStats(s.id)})),T=rows.
    ================================================================ */
 function overview(){const s=st.soc,k=socStats(s),ms=memList(s),td=topDef(ms,5),ag=notices.filter(n=>n.soc==s&&n.type=="AGM").slice(-1)[0];
   return head(socName(s),"Overview of this society's accounts")+`<div class="stats">${stat("Members",k.n)}${stat("Billed",inr(k.b))}${stat("Collected",inr(k.c))}${stat("Outstanding",inr(k.d))}${stat("Interest accrued",inr(k.it))}${stat("Expenses",inr(k.e))}</div>
-  <div class="g2"><div class="card"><h2>Collection by month</h2>${cols(monthly(ms))}</div><div class="card"><h2>Where the money goes</h2>${donut(groupExp(s))}</div></div>
+  <div class="g2"><div class="card"><h2>Collection by month</h2>${cols(monthly(ms))}</div><div class="card"><h2>Where the money goes</h2>${donut(groupExpAll(s))}</div></div>
   <div class="g2"><div class="card"><div class="row-b"><h2>Highest dues</h2>${canNotice()&&td.length?`<button class="ghost" onclick="remDlg()">Send reminders</button>`:""}</div>${td.length?td.map(x=>`<div class="li"><div><b>${esc(x.m.name)}</b><small>Flat ${x.m.flat}, ${x.d.l.length} bill${x.d.l.length>1?"s":""} pending</small></div><b class="bad">${inr(x.d.t)}</b></div>`).join(""):`<p class="mute">Every member is paid up.</p>`}</div>
   <div class="card"><div class="row-b"><h2>Tally books</h2>${syncTag(s)}</div><p>Last synced ${sync[s].at}</p><p class="mute sm" style="margin:6px 0 14px">${pending(s).length} receipts created here are waiting for their Tally voucher.</p><button class="btn" onclick="go('sync')">Open Tally sync</button></div></div>
   ${ag?`<div class="card"><div class="row-b"><h2>${esc(ag.title)}</h2><span class="tag ok">${ag.rsvp.length} of ${k.n} members confirmed</span></div><p class="mute">${esc(ag.body)}</p></div>`:""}`}
 
 function actions(){if(!canWrite())return "";const n=ALLM[latest(st.soc)+1];return `<div class="row" style="margin-bottom:12px">${n?`<button class="btn" onclick="genBills()">Generate ${n} bills</button>`:""}${canNotice()?`<button class="ghost" onclick="remDlg()">Send reminders</button>`:""}</div>${st.msg&&st.ms==st.soc?`<div class="note" role="status">${esc(st.msg)}</div>`:""}`}
 function membersTable(){const q=(st.q||"").toLowerCase(),rows=memList(st.soc).filter(m=>(m.name+" "+m.flat).toLowerCase().includes(q)).map(m=>({m,d:dues(m),bl:billsOf(m.id)})).filter(x=>st.f=="all"||x.d.t>0);
-  return `<div class="tw"><table><tr><th>Member</th><th>Flat</th><th class="r">Monthly charges</th><th class="r">Bills paid</th><th class="r">Principal due</th><th class="r">Interest</th><th></th></tr>${rows.map(({m,d,bl})=>`<tr><td>${esc(m.name)}${m.let?` <span class="mute sm">(let out)</span>`:""}</td><td>${m.flat}</td><td class="r">${inr(m.fee)}</td><td class="r">${bl.length-d.l.length}/${bl.length}</td><td class="r">${d.pr?`<span class="tag bad">${inr(d.pr)}</span>`:`<span class="tag ok">Clear</span>`}</td><td class="r">${d.it?inr(d.it):"-"}</td><td class="r"><button class="ghost" onclick="stmtDlg(${m.id})">Statement</button> ${d.pr&&canWrite()?`<button class="btn sm" onclick="payDlg(${m.id})">Record payment</button>`:""}</td></tr>`).join("")||`<tr><td colspan="7" class="empty">No members match.</td></tr>`}</table></div>`}
+  return `<div class="tw"><table><tr><th>Member</th><th>Flat</th><th class="r">Monthly charges</th><th class="r">Bills paid</th><th class="r">Principal due</th><th class="r">Interest</th><th></th></tr>${rows.map(({m,d,bl})=>`<tr><td>${esc(m.name)}${m.let?` <span class="mute sm">(let out)</span>`:""}</td><td>${m.flat}</td><td class="r">${inr(m.fee)}</td><td class="r">${bl.length-d.l.length}/${bl.length}</td><td class="r">${d.pr?`<span class="tag bad">${inr(d.pr)}</span>`:`<span class="tag ok">Clear</span>`}</td><td class="r">${d.it?inr(d.it):"-"}</td><td class="r"><button class="ghost" onclick="stmtDlg(${m.id})">Ledger</button> ${d.pr&&canWrite()?`<button class="btn sm" onclick="payDlg(${m.id})">Record payment</button>`:""}</td></tr>`).join("")||`<tr><td colspan="7" class="empty">No members match.</td></tr>`}</table></div>`}
 function membersView(){return head("Members and dues","Charges, dues and interest for every flat")+actions()+`<div class="row" style="margin-bottom:12px"><label style="max-width:280px;margin:0"><span class="sm mute">Search by name or flat</span><input type="search" enterkeyhint="search" autocapitalize="none" value="${esc(st.q||"")}" oninput="st.q=this.value;$('#mt').innerHTML=membersTable()"></label><div class="chips" style="padding-bottom:2px"><button class="ghost" ${st.f=="all"?'style="border-color:var(--teal)"':""} onclick="st.f='all';render()">All members</button><button class="ghost" ${st.f=="due"?'style="border-color:var(--teal)"':""} onclick="st.f='due';render()">With dues</button></div></div><div id="mt">${membersTable()}</div>${canWrite()?"":`<p class="mute sm">Secretary access is view only for money. The Treasurer records payments and expenses.</p>`}`}
-function receiptsView(){const r=paysOf(st.soc).slice().sort((a,b)=>b.id-a.id);
+function receiptsView(){const r=paysIn(st.soc).slice().sort((a,b)=>pd(b.date)-pd(a.date)||b.id-a.id),tot=r.reduce((a,p)=>a+p.amt+(p.int||0),0);
   const ex=r.length?`<button class="ghost noprint" onclick="exportReceipts()">Export CSV</button>`:"";
-  return head("Receipts","Every receipt, with its Tally voucher status",ex)+(r.length?`<div class="tw"><table><tr><th>Receipt</th><th>Member</th><th>For</th><th>Mode</th><th>Date</th><th class="r">Amount</th><th>Tally</th><th></th></tr>${r.map(p=>`<tr><td>R-${1000+p.id}</td><td>${esc(memOf(p.mem).name)}</td><td>${p.mo}</td><td>${p.mode}</td><td>${p.date}</td><td class="r">${inr(p.amt+(p.int||0))}</td><td>${tallyTag(p)}</td><td><button class="ghost" onclick="showReceipt(${p.id})">View</button></td></tr>`).join("")}</table></div>`:`<div class="empty">No receipts yet.</div>`)}
+  return head("Receipts","Every receipt, with its Tally voucher status",ex)+rangeBar()+(r.length?`<p class="mute sm" style="margin-bottom:8px">${r.length} receipt${r.length>1?"s":""} from ${rLabel()}. Total received ${inr(tot)}</p><div class="tw"><table><tr><th>Receipt</th><th>Member</th><th>For</th><th>Mode</th><th>Date</th><th class="r">Amount</th><th>Tally</th><th></th></tr>${r.map(p=>`<tr><td>R-${1000+p.id}</td><td>${esc(memOf(p.mem).name)}</td><td>${p.mo}</td><td>${p.mode}</td><td>${p.date}</td><td class="r">${inr(p.amt+(p.int||0))}</td><td>${tallyTag(p)}</td><td><button class="ghost" onclick="showReceipt(${p.id})">View</button></td></tr>`).join("")}</table></div>`:`<div class="empty">No receipts between ${rLabel()}.</div>`)}
 const tallyTag=p=>p.tally?`<span class="tag ok">In Tally ${p.vch}</span>`:`<span class="tag warn">Awaiting Tally</span>`;
-function exportReceipts(){csv("receipts-"+socName(st.soc).replace(/ /g,"-")+".csv",[["Receipt","Member","Flat","For","Mode","Date","Amount","Interest","Tally voucher"]].concat(paysOf(st.soc).map(p=>["R-"+(1000+p.id),memOf(p.mem).name,memOf(p.mem).flat,p.mo,p.mode,p.date,p.amt,p.int||0,p.tally?p.vch:"Awaiting"])))}
+function exportReceipts(){csv("receipts-"+socName(st.soc).replace(/ /g,"-")+".csv",[["Receipt","Member","Flat","For","Mode","Date","Amount","Interest","Tally voucher"]].concat(paysIn(st.soc).map(p=>["R-"+(1000+p.id),memOf(p.mem).name,memOf(p.mem).flat,p.mo,p.mode,p.date,p.amt,p.int||0,p.tally?p.vch:"Awaiting"])))}
 function expensesView(){const s=st.soc,e=expsOf(s);
   return head("Expenses","What the society spent and on what")+`<div class="g2"><div class="card"><h2>Spend by head</h2>${donut(groupExp(s))}</div>${canWrite()?`<div class="card"><h2>Add an expense</h2><div class="row"><label>Description<input id="ed" placeholder="For example, lift repair"></label><label>Amount in rupees<input id="ea" type="number" inputmode="numeric" min="1"></label></div><div id="err" class="err" role="alert"></div><button class="btn" onclick="addExp()">Add expense</button></div>`:""}</div>
   <div class="tw"><table><tr><th>Expense</th><th>Date</th><th class="r">Amount</th></tr>${e.map(x=>`<tr><td>${esc(x.d)}</td><td>${x.date}</td><td class="r">${inr(x.amt)}</td></tr>`).join("")||`<tr><td colspan="3" class="empty">No expenses recorded.</td></tr>`}</table></div>`}
@@ -382,13 +405,17 @@ function payDlg(id){const m=memOf(id),u=dues(m).l;openDlg(`<h2>Record payment</h
 function savePay(id){if(!canWrite())return;const m=memOf(id),mo=$("#pm").value,b=bills.find(x=>x.mem==id&&x.mo==mo),p={id:pid++,mem:id,soc:m.soc,mo,amt:b.amt,int:intOf(m,b),date:today(),mode:$("#pmode").value,src:"Manual",tally:false};pays.push(p);log(m.soc,`Receipt R-${1000+p.id} recorded for ${m.name} (${mo}, ${inr(p.amt)} plus interest ${inr(p.int)})`);closeDlg();toast(`Receipt R-${1000+p.id} saved. It will be matched with Tally on the next sync.`)}
 function showReceipt(id){const p=pays.find(x=>x.id==id);if(!p||!can(p.soc,p.mem))return;const m=memOf(p.mem);
   openDlg(`<h2>Receipt R-${1000+p.id}</h2><p class="mute">${esc(socName(p.soc))}</p><br><div class="sum"><div><span>Received from</span><b>${esc(m.name)}, flat ${m.flat}</b></div><div><span>For</span><b>${p.mo}</b></div><div><span>Mode</span><b>${p.mode}</b></div><div><span>Date</span><b>${p.date}</b></div><div><span>Charges</span><b>${inr(p.amt)}</b></div><div><span>Interest</span><b>${inr(p.int||0)}</b></div><div class="tot"><span>Total received</span><b>${inr(p.amt+(p.int||0))}</b></div></div><p class="mute sm" style="margin-top:8px">${p.tally?"Posted in Tally as voucher "+p.vch:"Waiting for its voucher to be posted in Tally"}</p><div class="row" style="margin-top:14px"><button class="btn" onclick="printDlg()">Print or save as PDF</button><button class="ghost" onclick="closeDlg()">Close</button></div>`)}
-/* statements */
-function stmtRows(m,mo){const e=[];billsOf(m.id).forEach(b=>{const [mm,y]=b.mo.split(" ");e.push({ts:new Date(+y,MN.indexOf(mm),1),d:"01 "+b.mo,t:"Maintenance bill "+b.mo,dr:b.amt,cr:0})});
+/* ledgers (renamed from statements) */
+function stmtRows(m){const e=[];billsOf(m.id).forEach(b=>{const [mm,y]=b.mo.split(" ");const o=b.mo.endsWith("balance");e.push({ts:o?NOW:new Date(+y,MN.indexOf(mm),1),d:o?today():"01 "+b.mo,t:o?"Outstanding balance as per Tally":"Maintenance bill "+b.mo,dr:b.amt,cr:0})});
   pays.filter(p=>p.mem==m.id&&can(p.soc,p.mem)).forEach(p=>{const ts=pd(p.date);if(p.int)e.push({ts,d:p.date,t:`Interest on arrears (${p.mo})`,dr:p.int,cr:0});e.push({ts,d:p.date,t:`Receipt R-${1000+p.id} by ${p.mode} for ${p.mo}`,dr:0,cr:p.amt+(p.int||0)})});
   const du=dues(m);if(du.it)e.push({ts:NOW,d:today(),t:"Interest accrued on unpaid bills till today",dr:du.it,cr:0});
-  e.sort((a,b)=>a.ts-b.ts||(b.dr>0)-(a.dr>0));let bal=0;e.forEach(x=>{bal+=x.dr-x.cr;x.bal=bal});return !mo||mo=="all"?e:e.filter(x=>x.d.slice(3)==mo)}
-function stmtTable(m,mo){const r=stmtRows(m,mo),close=dues(m).t;
-  return `<h2>Statement of account</h2><p class="mute">${esc(socName(m.soc))}, ${esc(m.name)}, flat ${m.flat}. Printed on ${today()}</p><br><div class="tw" style="margin:0"><table style="min-width:480px"><tr><th>Date</th><th>Particulars</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr>${r.map(x=>`<tr><td>${x.d}</td><td>${esc(x.t)}</td><td class="r">${x.dr?inr(x.dr):""}</td><td class="r">${x.cr?inr(x.cr):""}</td><td class="r">${inr(x.bal)}</td></tr>`).join("")||`<tr><td colspan="5" class="empty">No entries for this month.</td></tr>`}<tr><td colspan="4" class="b">Amount payable today</td><td class="r b">${inr(close)}</td></tr></table></div>`}
+  e.sort((a,b)=>a.ts-b.ts||(b.dr>0)-(a.dr>0));let bal=0;e.forEach(x=>{bal+=x.dr-x.cr;x.bal=bal});
+  const before=e.filter(x=>x.ts<rFrom()),open=before.length?before[before.length-1].bal:0,rows=e.filter(x=>inR(x.ts));
+  return{rows,open,close:rows.length?rows[rows.length-1].bal:open}}
+function stmtTable(m){const g=stmtRows(m),r=g.rows,close=dues(m).t;
+  return `<h2>Ledger</h2><p class="mute">${esc(socName(m.soc))}, ${esc(m.name)}, flat ${m.flat}. Period ${rLabel()}. Printed on ${today()}</p><br><div class="tw" style="margin:0"><table style="min-width:480px"><tr><th>Date</th><th>Particulars</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr><tr><td colspan="4" class="b">Opening balance on ${fmtD(rFrom())}</td><td class="r b">${inr(g.open)}</td></tr>${r.map(x=>`<tr><td>${x.d}</td><td>${esc(x.t)}</td><td class="r">${x.dr?inr(x.dr):""}</td><td class="r">${x.cr?inr(x.cr):""}</td><td class="r">${inr(x.bal)}</td></tr>`).join("")||`<tr><td colspan="5" class="empty">No entries in this period.</td></tr>`}<tr><td colspan="4" class="b">Closing balance on ${fmtD(rTo())}</td><td class="r b">${inr(g.close)}</td></tr><tr><td colspan="4" class="b">Amount payable today</td><td class="r b">${inr(close)}</td></tr></table></div>`}
+function ledgersView(){const ms=memList(st.soc);
+  return head("Ledgers","Member-wise ledger for the selected period")+rangeBar()+`<div class="tw"><table><tr><th>Member</th><th>Flat</th><th class="r">Opening</th><th class="r">Billed and interest</th><th class="r">Received</th><th class="r">Closing</th><th></th></tr>${ms.map(m=>{const g=stmtRows(m),dr=g.rows.reduce((a,x)=>a+x.dr,0),cr=g.rows.reduce((a,x)=>a+x.cr,0);return `<tr><td>${esc(m.name)}</td><td>${m.flat}</td><td class="r">${inr(g.open)}</td><td class="r">${inr(dr)}</td><td class="r">${inr(cr)}</td><td class="r b">${inr(g.close)}</td><td><button class="ghost" onclick="stmtDlg(${m.id})">Open</button></td></tr>`}).join("")||`<tr><td colspan="7" class="empty">No members.</td></tr>`}</table></div>`}
 function stmtDlg(id){const m=memOf(id);if(!can(m.soc,id))return;openDlg(stmtTable(m)+`<div class="row" style="margin-top:14px"><button class="btn" onclick="printDlg()">Print or save as PDF</button><button class="ghost" onclick="closeDlg()">Close</button></div>`,true)}
 /* reminders */
 const remMsg=m=>{const d=dues(m);return `Dear ${m.name.split(" ")[0]}, your maintenance for ${d.l.map(b=>b.mo).join(", ")} is pending at ${socName(m.soc)}.\nCharges ${inr(d.pr)} + interest ${inr(d.it)} = ${inr(d.t)}.\nPay by UPI to ${upiId(m.soc)} or at the society office. Please ignore this if you have already paid.\nThank you, Managing Committee`};
@@ -401,37 +428,27 @@ function sendRem(){if(!canNotice())return;const n=remList().length;log(st.soc,`R
 /* ================================================================
    7. REPORTS
    ================================================================ */
-function reportsView(){const s=st.soc,sub=st.rep,k=socStats(s),ps=paysOf(s),intRec=ps.reduce((a,p)=>a+(p.int||0),0),ge=groupExp(s),te=ge.reduce((a,x)=>a+x.v,0),ti=k.c+intRec,ms=memList(s);
+function reportsView(){const s=st.soc,sub=st.rep,ps=paysIn(s),coll=ps.reduce((a,p)=>a+p.amt,0),intRec=ps.reduce((a,p)=>a+(p.int||0),0),ge=groupExp(s),te=ge.reduce((a,x)=>a+x.v,0),ti=coll+intRec,ms=memList(s);
   const T=[["ie","Income and expenditure"],["def","Defaulters"],["col","Collection by month"]];let body="",extra="";
-  if(sub=="ie")body=`<div class="card"><h2>Income and expenditure</h2><p class="mute sm">1 Jul 2026 to ${today()}, ${esc(socName(s))}</p><div class="tw" style="margin:12px 0 0"><table style="min-width:420px"><tr><th>Income</th><th class="r">Amount</th></tr><tr><td>Maintenance charges collected</td><td class="r">${inr(k.c)}</td></tr><tr><td>Interest on arrears recovered</td><td class="r">${inr(intRec)}</td></tr><tr><td class="b">Total income</td><td class="r b">${inr(ti)}</td></tr><tr><th>Expenditure</th><th></th></tr>${ge.map(x=>`<tr><td>${esc(x.l)}</td><td class="r">${inr(x.v)}</td></tr>`).join("")}<tr><td class="b">Total expenditure</td><td class="r b">${inr(te)}</td></tr><tr><td class="b">${ti>=te?"Surplus":"Deficit"} for the period</td><td class="r b ${ti>=te?"ok":"bad"}">${inr(Math.abs(ti-te))}</td></tr></table></div></div>`;
-  if(sub=="def"){const l=topDef(ms,99);extra=l.length?`<button class="ghost noprint" onclick="exportDef()">Export CSV</button>`:"";body=l.length?`<div class="tw"><table><tr><th>Member</th><th>Flat</th><th>Months pending</th><th class="r">Principal</th><th class="r">Interest</th><th class="r">Total</th></tr>${l.map(x=>`<tr><td>${esc(x.m.name)}</td><td>${x.m.flat}</td><td>${x.d.l.map(b=>b.mo.slice(0,3)).join(", ")}</td><td class="r">${inr(x.d.pr)}</td><td class="r">${inr(x.d.it)}</td><td class="r b">${inr(x.d.t)}</td></tr>`).join("")}</table></div>`:`<div class="empty">No defaulters. Every member is paid up.</div>`}
-  if(sub=="col"){const r=monthly(ms);body=`<div class="card"><h2>Collection by month</h2>${cols(r)}</div><div class="tw"><table><tr><th>Month</th><th class="r">Billed</th><th class="r">Collected</th><th class="r">Outstanding</th><th class="r">Collected %</th></tr>${r.map(x=>`<tr><td>${x.mo}</td><td class="r">${inr(x.b)}</td><td class="r">${inr(x.c)}</td><td class="r">${inr(x.b-x.c)}</td><td class="r">${x.b?Math.round(x.c/x.b*100):0}%</td></tr>`).join("")}</table></div>`}
-  return head("Reports","Ready for the committee and the AGM",`${extra}<button class="ghost noprint" onclick="window.print()">Print</button>`)+`<div class="tabs noprint">${T.map(t=>`<button class="${sub==t[0]?"on":""}" onclick="st.rep='${t[0]}';render()">${t[1]}</button>`).join("")}</div>${body}`}
-function exportDef(){csv("defaulters-"+socName(st.soc).replace(/ /g,"-")+".csv",[["Member","Flat","Months pending","Principal","Interest","Total"]].concat(topDef(memList(st.soc),99).map(x=>[x.m.name,x.m.flat,x.d.l.map(b=>b.mo).join(" "),x.d.pr,x.d.it,x.d.t])))}
+  if(sub=="ie")body=`<div class="card"><h2>Income and expenditure</h2><p class="mute sm">${rLabel()}, ${esc(socName(s))}</p><div class="tw" style="margin:12px 0 0"><table style="min-width:420px"><tr><th>Income</th><th class="r">Amount</th></tr><tr><td>Maintenance charges collected</td><td class="r">${inr(coll)}</td></tr><tr><td>Interest on arrears recovered</td><td class="r">${inr(intRec)}</td></tr><tr><td class="b">Total income</td><td class="r b">${inr(ti)}</td></tr><tr><th>Expenditure</th><th></th></tr>${ge.map(x=>`<tr><td>${esc(x.l)}</td><td class="r">${inr(x.v)}</td></tr>`).join("")}<tr><td class="b">Total expenditure</td><td class="r b">${inr(te)}</td></tr><tr><td class="b">${ti>=te?"Surplus":"Deficit"} for the period</td><td class="r b ${ti>=te?"ok":"bad"}">${inr(Math.abs(ti-te))}</td></tr></table></div></div>`;
+  if(sub=="def"){const l=defIn(ms);extra=l.length?`<button class="ghost noprint" onclick="exportDef()">Export CSV</button>`:"";body=`<p class="mute sm" style="margin-bottom:8px">Unpaid bills with a due date between ${rLabel()}. Interest is counted up to today.</p>`+(l.length?`<div class="tw"><table><tr><th>Member</th><th>Flat</th><th>Months pending</th><th class="r">Principal</th><th class="r">Interest</th><th class="r">Total</th></tr>${l.map(x=>`<tr><td>${esc(x.m.name)}</td><td>${x.m.flat}</td><td>${x.d.l.map(b=>b.mo.slice(0,3)).join(", ")}</td><td class="r">${inr(x.d.pr)}</td><td class="r">${inr(x.d.it)}</td><td class="r b">${inr(x.d.t)}</td></tr>`).join("")}</table></div>`:`<div class="empty">No defaulters for this period.</div>`)}
+  if(sub=="col"){const r=monthlyIn(ms);body=`<div class="card"><h2>Collection by month</h2>${cols(r)}</div><div class="tw"><table><tr><th>Month</th><th class="r">Billed</th><th class="r">Collected</th><th class="r">Outstanding</th><th class="r">Collected %</th></tr>${r.map(x=>`<tr><td>${x.mo}</td><td class="r">${inr(x.b)}</td><td class="r">${inr(x.c)}</td><td class="r">${inr(x.b-x.c)}</td><td class="r">${x.b?Math.round(x.c/x.b*100):0}%</td></tr>`).join("")}</table></div>`}
+  return head("Reports","Ready for the committee and the AGM",`${extra}<button class="ghost noprint" onclick="window.print()">Print</button>`)+rangeBar()+`<div class="tabs noprint">${T.map(t=>`<button class="${sub==t[0]?"on":""}" onclick="st.rep='${t[0]}';render()">${t[1]}</button>`).join("")}</div>${body}`}
+function exportDef(){csv("defaulters-"+socName(st.soc).replace(/ /g,"-")+".csv",[["Member","Flat","Months pending","Principal","Interest","Total"]].concat(defIn(memList(st.soc)).map(x=>[x.m.name,x.m.flat,x.d.l.map(b=>b.mo).join(" "),x.d.pr,x.d.it,x.d.t])))}
 
 /* ================================================================
    8. NOTICES AND AGM  (committee posts, members read and confirm)
    ================================================================ */
-function noticesView(){const s=me.role=="member"?me.soc:st.soc,l=notices.filter(n=>n.soc==s&&canSoc(s)).slice().reverse(),n0=socStats(s).n;
+function noticesView(){const s=me.role=="member"?me.soc:st.soc;if(!s||!canSoc(s))return head("Notices and AGM","No society selected")+`<div class="empty" role="alert">You do not have access to notices for this society.</div>`;const l=notices.filter(n=>n.soc==s&&canSoc(s)).slice().reverse(),n0=socStats(s).n;
   return head("Notices and AGM",me.role=="member"?"Updates from your society":"Post updates and see who is attending the AGM")+
   (canNotice()?`<div class="card"><h2>Post a notice</h2><div class="row"><label style="max-width:160px">Type<select id="nt"><option>Notice</option><option>AGM</option></select></label><label>Title<input id="nh"></label></div><label>Message<textarea id="nb" rows="3"></textarea></label><div id="err" class="err" role="alert"></div><button class="btn" onclick="postNotice()">Post notice</button></div>`:"")+
   `<div class="card">${l.map(n=>`<div class="notice"><div class="row-b" style="margin:0"><h3>${esc(n.title)}</h3><span class="tag ${n.type=="AGM"?"warn":"ok"}">${n.type}</span></div><p class="mute sm">${n.date}</p><p>${esc(n.body)}</p>${n.type=="AGM"?(me.role=="member"?`<button class="${n.rsvp.includes(me.mem)?"btn":"ghost"} sm" onclick="rsvp(${n.id})">${n.rsvp.includes(me.mem)?"You are attending. Tap to cancel":"I will attend"}</button> <span class="mute sm">${n.rsvp.length} of ${n0} confirmed</span>`:`<span class="tag ok">${n.rsvp.length} of ${n0} members confirmed</span>`):""}</div>`).join("")||`<div class="empty">No notices yet.</div>`}</div>`}
-function postNotice(){if(!canNotice())return;const h=$("#nh").value.trim(),b=$("#nb").value.trim(),t=$("#nt").value;if(!h||!b){$("#err").textContent="Enter a title and a message.";return}notices.push({id:++nid,soc:st.soc,type:t,title:h,body:b,date:today(),rsvp:t=="AGM"?[]:undefined});log(st.soc,`${t} posted: ${h}`);toast("Notice posted. Members can see it now.");render()}
+function postNotice(){const s=st.soc;if(!canNotice()||!s||!canSoc(s)){if(me&&s)log(s,`Blocked: ${me.name} tried to post a notice for this society`);toast("You cannot post a notice for this society.");return}const h=$("#nh").value.trim(),b=$("#nb").value.trim(),t=$("#nt").value;if(!h||!b){$("#err").textContent="Enter a title and a message.";return}notices.push({id:++nid,soc:s,type:t,title:h,body:b,date:today(),rsvp:t=="AGM"?[]:undefined});log(s,`${t} posted: ${h}`);toast("Notice posted. Members can see it now.");render()}
 function rsvp(id){const n=notices.find(x=>x.id==id);if(!n||me.role!="member"||!canSoc(n.soc))return;const i=n.rsvp.indexOf(me.mem);i<0?n.rsvp.push(me.mem):n.rsvp.splice(i,1);render()}
 
 /* ================================================================
    9. BYE-LAW RATES with live bill preview
    ================================================================ */
-const CF=[["svc","Service charge per flat, rupees per month (equal for all flats)"],["int","Interest on arrears, % per year, simple (maximum 21)"],["due","Due day of the month (1 to 28)"],["nonocc","Non-occupancy charge, % of service charge (maximum 10)"],["sink","Sinking fund, % of construction cost per year"],["rep","Repairs and maintenance fund, % of construction cost per year"],["cost","Construction cost, rupees per sq ft"]];
-function ratesView(){const c=socOf(st.soc).cfg,w=canWrite();
-  return head("Bye-law rates","Rates used to build every member's monthly bill")+`<div class="g2"><div class="card">${CF.map(f=>`<label>${f[1]}<input id="cf_${f[0]}" type="number" inputmode="decimal" step="any" value="${c[f[0]]}" oninput="prevCalc()" ${w?"":"disabled"}></label>`).join("")}<div id="err" class="err" role="alert"></div>${w?`<button class="btn" onclick="saveCfg()">Save rates</button>`:`<p class="mute sm">Only the Treasurer can change rates.</p>`}<p class="mute sm" style="margin-top:10px">Changes apply to bills generated afterwards. Interest is simple, runs from the due date until payment, and is never compounded. Keep every rate within your registered bye-laws and general body resolutions.</p></div>
-  <div class="card"><h2>Try a sample flat</h2><div class="row"><label>Area in sq ft<input id="pv_area" type="number" inputmode="numeric" value="650" oninput="prevCalc()"></label><label>Let out<select id="pv_let" onchange="prevCalc()"><option value="0">No</option><option value="1">Yes</option></select></label><label>Parking<select id="pv_park" onchange="prevCalc()"><option value="0">No</option><option value="1">Yes</option></select></label></div><div id="pv" class="sum"></div><div id="chk" class="chips" style="margin-top:12px"></div></div></div>`}
-function prevCalc(){const c={};for(const f of CF)c[f[0]]=+($("#cf_"+f[0])||{}).value;const a=+$("#pv_area").value||0,lt=$("#pv_let").value=="1",pk=$("#pv_park").value=="1"?300:0,sv=c.svc,rp=Math.round(a*c.cost*c.rep/1200),sk=Math.round(a*c.cost*c.sink/1200),no=lt?Math.round(sv*c.nonocc/100):0,t=sv+rp+sk+no+pk;
-  $("#pv").innerHTML=`<div><span>Service charge</span><b>${inr(sv)}</b></div><div><span>Repairs and maintenance fund</span><b>${inr(rp)}</b></div><div><span>Sinking fund</span><b>${inr(sk)}</b></div>${no?`<div><span>Non-occupancy charge</span><b>${inr(no)}</b></div>`:""}${pk?`<div><span>Parking</span><b>${inr(pk)}</b></div>`:""}<div class="tot"><span>Monthly bill</span><b>${inr(t)}</b></div>`;
-  $("#chk").innerHTML=`<span class="tag ${c.int<=21?"ok":"bad"}">Interest ${c.int}% (limit 21%)</span><span class="tag ${c.nonocc<=10?"ok":"bad"}">Non-occupancy ${c.nonocc}% (limit 10%)</span>`}
-function saveCfg(){if(!canWrite())return;const c=socOf(st.soc).cfg,v={};for(const f of CF)v[f[0]]=+$("#cf_"+f[0]).value;
-  if(v.int<0||v.int>21||v.nonocc<0||v.nonocc>10||v.due<1||v.due>28||v.svc<0||v.sink<0||v.rep<0||v.cost<0){$("#err").textContent="Interest can be at most 21%, non-occupancy at most 10% of service charge, and the due day must be 1 to 28.";return}
-  Object.assign(c,v);log(st.soc,"Bye-law rates updated");toast("Rates saved. They apply to bills generated from now on.");render()}
 function logView(){const l=logOf(st.soc).slice().reverse();return head("Activity","Every change and blocked access attempt")+(l.length?`<div class="tw"><table><tr><th>When</th><th>By</th><th>Action</th></tr>${l.map(a=>`<tr><td>${a.t}</td><td>${esc(a.by)}</td><td>${a.txt.startsWith("Blocked")?`<span class="tag bad">Blocked</span> `:""}${esc(a.txt.replace(/^Blocked: /,""))}</td></tr>`).join("")}</table></div>`:`<div class="empty">No changes made in this session yet. Payments, expenses, syncs and blocked access attempts appear here.</div>`)}
 
 /* ================================================================
@@ -480,30 +497,69 @@ function mHome(){const m=memOf(me.mem),d=dues(m),c=chg(m),last=pays.filter(p=>p.
   ${ag?`<div class="card"><div class="row-b"><h2>${esc(ag.title)}</h2><span class="tag warn">AGM</span></div><p class="mute">${esc(ag.body)}</p><br><button class="${ag.rsvp.includes(me.mem)?"btn":"ghost"}" onclick="rsvp(${ag.id})">${ag.rsvp.includes(me.mem)?"You are attending. Tap to cancel":"I will attend"}</button></div>`:""}</div>`}
 function mAcct(){const m=memOf(me.mem),d=dues(m),lp=pays.filter(p=>p.mem==m.id).sort((a,b)=>pd(b.date)-pd(a.date))[0];
   return head("My account","Your account details with the society")+`<div class="card"><dl><dt>Member number</dt><dd>M-${m.id}</dd><dt>Flat</dt><dd>${m.flat}, ${m.area} sq ft</dd><dt>Occupancy</dt><dd>${m.let?"Let out":"Owner occupied"}</dd><dt>Member since</dt><dd>${m.since}</dd><dt>Share capital</dt><dd>${inr(500)} (5 shares of ${inr(100)})</dd><dt>Advance maintenance</dt><dd>${inr(m.adv)}</dd><dt>Monthly charges</dt><dd>${inr(m.fee)}</dd><dt>Outstanding dues</dt><dd class="${d.t?"bad":"ok"}">${inr(d.t)}</dd><dt>Last payment</dt><dd>${lp?lp.date+", "+inr(lp.amt+(lp.int||0)):"None yet"}</dd></dl></div>`}
-function mBills(){const m=memOf(me.mem),b=billsOf(m.id).slice().reverse();
-  return head("My bills","Every bill raised for your flat, with its status")+(b.length?`<div class="tw"><table><tr><th>Month</th><th>Due date</th><th class="r">Amount</th><th>Status</th><th>Paid on</th><th class="r">Interest</th></tr>${b.map(x=>{const p=paid(m.id,x.mo),dd=dueDate(m.soc,x.mo),ov=!p&&NOW>dd;return `<tr><td>${x.mo}</td><td>${fmtD(dd)}</td><td class="r">${inr(x.amt)}</td><td>${p?`<span class="tag ok">Paid</span>`:`<span class="tag ${ov?"bad":"warn"}">${ov?"Overdue":"Pending"}</span>`}</td><td>${p?p.date:"-"}</td><td class="r">${p?inr(p.int||0):inr(intOf(m,x))}</td></tr>`}).join("")}</table></div>`:`<div class="empty">No bills yet.</div>`)}
-function mHist(){const m=memOf(me.mem),r=pays.filter(p=>p.mem==m.id&&can(p.soc,p.mem)).sort((a,b)=>b.id-a.id);
-  return head("Receipts","Your payment history")+(r.length?`<div class="tw"><table><tr><th>Receipt</th><th>For</th><th>Mode</th><th>Date</th><th class="r">Amount</th><th></th></tr>${r.map(p=>`<tr><td>R-${1000+p.id}</td><td>${p.mo}</td><td>${p.mode}</td><td>${p.date}</td><td class="r">${inr(p.amt+(p.int||0))}</td><td><button class="ghost" onclick="showReceipt(${p.id})">View</button></td></tr>`).join("")}</table></div>`:`<div class="empty">No receipts yet.</div>`)}
-function mStmt(){const m=memOf(me.mem),mos=["all"].concat(billsOf(m.id).map(b=>b.mo));
-  return head("Statements","Monthly and annual statements, ready to print")+`<div class="row noprint" style="margin-bottom:12px"><label style="max-width:240px;margin:0">Period<select onchange="st.sm=this.value;render()">${mos.map(x=>`<option value="${x}" ${st.sm==x?"selected":""}>${x=="all"?"Whole year to date":x}</option>`).join("")}</select></label><button class="btn" onclick="window.print()">Print or save as PDF</button></div><div class="card">${stmtTable(m,st.sm)}</div>`}
+function mBills(){const m=memOf(me.mem),b=billsOf(m.id).filter(x=>inR(dueDate(m.soc,x.mo))).slice().reverse();
+  return head("My bills","Every bill raised for your flat, with its status")+rangeBar()+(b.length?`<div class="tw"><table><tr><th>Month</th><th>Due date</th><th class="r">Amount</th><th>Status</th><th>Paid on</th><th class="r">Interest</th></tr>${b.map(x=>{const p=paid(m.id,x.mo),dd=dueDate(m.soc,x.mo),ov=!p&&NOW>dd;return `<tr><td>${x.mo}</td><td>${fmtD(dd)}</td><td class="r">${inr(x.amt)}</td><td>${p?`<span class="tag ok">Paid</span>`:`<span class="tag ${ov?"bad":"warn"}">${ov?"Overdue":"Pending"}</span>`}</td><td>${p?p.date:"-"}</td><td class="r">${p?inr(p.int||0):inr(intOf(m,x))}</td></tr>`}).join("")}</table></div>`:`<div class="empty">No bills with a due date between ${rLabel()}.</div>`)}
+function mHist(){const m=memOf(me.mem),r=pays.filter(p=>p.mem==m.id&&can(p.soc,p.mem)&&inR(pd(p.date))).sort((a,b)=>pd(b.date)-pd(a.date)||b.id-a.id);
+  return head("Receipts","Your payment history")+rangeBar()+(r.length?`<div class="tw"><table><tr><th>Receipt</th><th>For</th><th>Mode</th><th>Date</th><th class="r">Amount</th><th></th></tr>${r.map(p=>`<tr><td>R-${1000+p.id}</td><td>${p.mo}</td><td>${p.mode}</td><td>${p.date}</td><td class="r">${inr(p.amt+(p.int||0))}</td><td><button class="ghost" onclick="showReceipt(${p.id})">View</button></td></tr>`).join("")}</table></div>`:`<div class="empty">No receipts between ${rLabel()}.</div>`)}
+function mLedger(){const m=memOf(me.mem);
+  return head("Ledgers","Your ledger for the selected period, ready to print")+rangeBar()+`<div class="row noprint" style="margin-bottom:12px"><button class="btn" onclick="window.print()">Print or save as PDF</button></div><div class="card">${stmtTable(m)}</div>`}
 function mProf(){const m=memOf(me.mem),fam=[[FN[(m.id*5+2)%16]+" "+m.name.split(" ")[1],"Spouse"],[FN[(m.id*3+7)%16]+" "+m.name.split(" ")[1],"Child"]];
   return head("Profile","Your contact details and family")+`<div class="g2"><div class="card"><h2>Contact details</h2><label>Mobile number<input id="pp" value="${esc(m.phone)}" type="tel" inputmode="numeric" autocomplete="tel-national"></label><label>Email<input id="pe" type="email" inputmode="email" autocapitalize="none" autocomplete="email" value="${esc(m.email)}"></label><div id="err" class="err" role="alert"></div><div class="row"><button class="btn" onclick="saveProf()">Save changes</button><button class="ghost" onclick="pwDlg()">Change password</button></div></div><div class="card"><h2>Family members</h2>${fam.map(f=>`<div class="li"><b>${esc(f[0])}</b><span class="mute">${f[1]}</span></div>`).join("")}</div></div>`}
 function saveProf(){const m=memOf(me.mem),p=$("#pp").value.trim(),e=$("#pe").value.trim();if(!/^\d{10}$/.test(p)){$("#err").textContent="Enter a 10 digit mobile number.";return}if(!/^\S+@\S+\.\S+$/.test(e)){$("#err").textContent="Enter a valid email address.";return}m.phone=p;m.email=e;log(m.soc,`${m.name} updated contact details`);toast("Profile updated.")}
 function pwDlg(){openDlg(`<h2>Change password</h2><br><label>New password<input id="np" type="password" autocomplete="new-password"></label><label>Confirm new password<input id="np2" type="password" autocomplete="new-password"></label><div id="perr" class="err" role="alert"></div><div class="row"><button class="btn" onclick="savePw()">Change password</button><button class="ghost" onclick="closeDlg()">Cancel</button></div>`)}
 function savePw(){const a=$("#np").value,b=$("#np2").value;if(a.length<6){$("#perr").textContent="Use at least 6 characters.";return}if(a!=b){$("#perr").textContent="The two passwords do not match.";return}closeDlg();toast("Password changed (demo only).")}
-/* online payment */
-function payStart(mo){const d=dues(memOf(me.mem));pay={mo:mo?[mo]:d.l.map(b=>b.mo),method:"UPI"};openDlg(payBody())}
-function setMeth(x){pay.method=x;$("#dlg").innerHTML=payBody()}
-function payBody(){const m=memOf(me.mem),sel=dues(m).l.filter(b=>pay.mo.includes(b.mo)),pr=sel.reduce((a,b)=>a+b.amt,0),it=sel.reduce((a,b)=>a+intOf(m,b),0);
-  return `<h2>Pay maintenance</h2><p class="mute">${esc(socName(m.soc))}, flat ${m.flat}</p><div class="sum" style="margin:12px 0">${sel.map(b=>`<div><span>${b.mo}</span><b>${inr(b.amt)}</b></div>`).join("")}<div><span>Interest on arrears</span><b>${inr(it)}</b></div><div class="tot"><span>Total</span><b>${inr(pr+it)}</b></div></div>
-  <div class="tabs">${["UPI","Card","Net banking"].map(x=>`<button class="${pay.method==x?"on":""}" onclick="setMeth('${x}')">${x}</button>`).join("")}</div>
-  ${pay.method=="UPI"?`<div class="upi">${qr(m.soc*31+7)}<div><p class="b">Scan with any UPI app</p><p class="mute sm">UPI ID: ${upiId(m.soc)}</p></div></div>`:pay.method=="Card"?`<label>Card number<input value="4242 4242 4242 4242" inputmode="numeric" autocomplete="cc-number"></label><div class="row"><label>Expiry<input value="12/28" inputmode="numeric" autocomplete="cc-exp"></label><label>CVV<input type="password" value="123" inputmode="numeric" autocomplete="cc-csc"></label></div>`:`<label>Bank<select><option>HDFC Bank</option><option>State Bank of India</option><option>ICICI Bank</option><option>Bank of Maharashtra</option></select></label>`}
-  <div class="row"><button class="btn" id="paybtn" onclick="doPay()">Pay ${inr(pr+it)}</button><button class="ghost" onclick="closeDlg()">Cancel</button></div><p class="mute sm" style="margin-top:8px">Demo only. No money moves.</p>`}
-async function doPay(){if(me.role!="member")return;const m=memOf(me.mem),sel=dues(m).l.filter(b=>pay.mo.includes(b.mo));if(!sel.length)return;
-  const bt=$("#paybtn");bt.disabled=true;bt.textContent="Processing payment";await sleep(1200);
-  const rs=sel.map(b=>{const p={id:pid++,mem:m.id,soc:m.soc,mo:b.mo,amt:b.amt,int:intOf(m,b),date:today(),mode:pay.method,src:"Online",tally:false};pays.push(p);return p});
-  log(m.soc,`Online payment by ${m.name}: ${rs.map(p=>"R-"+(1000+p.id)).join(", ")} (${inr(rs.reduce((a,p)=>a+p.amt+p.int,0))} by ${pay.method})`);
-  $("#dlg").innerHTML=`<h2>Payment received</h2><p class="mute">Thank you, ${esc(m.name.split(" ")[0])}. Your receipts are ready.</p><div class="sum" style="margin:12px 0">${rs.map(p=>`<div><span>R-${1000+p.id}, ${p.mo}</span><b>${inr(p.amt+p.int)}</b></div>`).join("")}</div><div class="row"><button class="btn" onclick="showReceipt(${rs[0].id})">View receipt</button><button class="ghost" onclick="closeDlg()">Done</button></div>`}
+
+
+/* ===== LIVE TALLY, READ ONLY. Paste just above the last render(); ===== */
+const COMPANY="A & B Arihant City Phase 1 Co-Op Hsg Soc Ltd",REAL=1,BRIDGE="http://localhost:3001/";
+ALLM.splice(0,ALLM.length,"Apr 2026","May 2026","Jun 2026","Jul 2026","Aug 2026","Sep 2026","Oct 2026","Nov 2026","Dec 2026","Jan 2027","Feb 2027","Mar 2027");
+const _chg=chg;chg=function(m){return m.real?{sv:m.fee,rp:0,sk:0,no:0,pk:0,t:m.fee}:_chg(m)};
+const flatOf=n=>((/^([A-Z]-\d{3,4})\b/i.exec((n||"").trim())||[])[1]||"").toUpperCase();
+/* Tally XML: a debit balance is negative unless the text says Dr or Cr */
+const owed=c=>{const n=parseFloat(String(c||"").replace(/,/g,""));if(!isFinite(n))return 0;if(/cr/i.test(c))return -Math.abs(n);if(/dr/i.test(c))return Math.abs(n);return -n};
+Tally.pull=async id=>{const r=await fetch(BRIDGE);if(!r.ok)throw new Error("bridge answered "+r.status);const t=await r.json();if(t.error)throw new Error(t.error);return t};
+function applyLive(id,t){
+  const rm=(a,f)=>{for(let i=a.length-1;i>=0;i--)if(f(a[i]))a.splice(i,1)};
+  const old=new Set(members.filter(m=>m.soc==id).map(m=>m.id));
+  rm(members,m=>old.has(m.id));rm(bills,b=>old.has(b.mem));rm(pays,p=>p.soc==id);rm(users,u=>u.mem&&old.has(u.mem));rm(exps,e=>e.soc==id);rm(exc,e=>e.soc==id);
+  notices.forEach(n=>{if(n.soc==id&&n.rsvp)n.rsvp=[]});
+  socOf(id).name=COMPANY;
+  const byFlat={};let k=0;
+  t.ledgers.filter(l=>/sundry debtors/i.test(l.parent)&&flatOf(l.name)).forEach(l=>{
+    const f=flatOf(l.name);if(byFlat[f])return;k++;
+    const m={id:5000+k,soc:id,name:l.name.trim().slice(f.length).trim(),flat:f,area:0,let:false,park:0,phone:"",email:"",since:"-",adv:0,real:1,fee:0,due:Math.max(0,Math.round(owed(l.closing)))};
+    members.push(m);byFlat[f]=m;users.push({u:"member"+(k==1?101:m.id),role:"member",soc:id,mem:m.id,name:m.name})});
+  const agg={};let skipped=0;
+  t.vouchers.forEach(v=>{const m=byFlat[flatOf(v.ledger)],s=String(v.date||"").replace(/\D/g,"");
+    if(!m||s.length!=8){skipped++;return}
+    const mi=+s.slice(4,6)-1,mo=MN[mi]+" "+s.slice(0,4),a=agg[m.id+"|"+mo]=agg[m.id+"|"+mo]||{m,mo,amt:0,date:s.slice(6,8)+" "+MN[mi]+" "+s.slice(0,4),no:v.no||""};
+    a.amt+=v.amount});
+  let rc=0;
+  Object.values(agg).forEach(a=>{bills.push({mem:a.m.id,mo:a.mo,amt:a.amt});
+    pays.push({id:pid++,mem:a.m.id,soc:id,mo:a.mo,amt:a.amt,int:0,date:a.date,mode:"Tally",src:"Tally",tally:true,vch:"RV-"+a.no});a.m.fee=a.amt;rc++});
+  /* outstanding balance from Tally is kept as one unpaid entry for the current month */
+  const BAL=MN[NOW.getMonth()]+" "+NOW.getFullYear()+" balance";
+  members.filter(m=>m.soc==id).forEach(m=>{if(m.due>0){bills.push({mem:m.id,mo:BAL,amt:m.due});if(!m.fee)m.fee=m.due}});
+  return{members:k,receipts:rc,skipped}}
+async function runSync(ids){
+  ids=ids.filter(canSoc);if(run.on||!ids.length||!canWrite())return;
+  run={on:true,step:-1,log:[],i:0,n:ids.length,soc:ids[0]};
+  const L=t=>{run.log.push(clock()+"  "+t);paint()},S=async i=>{run.step=i;paint();await sleep(300)};
+  render();
+  for(let k=0;k<ids.length;k++){const id=ids[k];run.i=k;run.soc=id;
+    if(id!=REAL){L(socName(id)+": demo society, not linked to Tally");continue}
+    try{
+      await S(0);L("Connecting to Tally through the bridge (read-only)");
+      await S(1);const t=await Tally.pull(id);L("Read "+t.ledgers.length+" ledgers and "+t.vouchers.length+" receipt vouchers");
+      await S(2);const r=applyLive(id,t);L("Company: "+COMPANY);L("Matched "+r.members+" member ledgers and "+r.receipts+" monthly receipts. Unmatched vouchers: "+r.skipped);
+      await S(3);L("Stored members, receipts and balances in the app");
+      sync[id]={at:today()+", "+clock()};log(id,"Tally sync: "+r.members+" members, "+r.receipts+" receipts");
+      run.step=4;L("Sync complete");
+    }catch(e){run.step=-1;L("Could not read Tally ("+e.message+"). Check that Tally is open and node bridge.js is running.")}}
+  await sleep(400);run.on=false;render()}
+
+
+
 render();
 </script>
 </body>
